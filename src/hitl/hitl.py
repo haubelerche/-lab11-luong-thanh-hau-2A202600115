@@ -84,13 +84,40 @@ class ConfidenceRouter:
         #      action="escalate", priority="high",
         #      requires_human=True, reason="Low confidence — escalating"
 
+        if action_type in HIGH_RISK_ACTIONS:
+            return RoutingDecision(
+                action="escalate",
+                confidence=confidence,
+                reason=f"High-risk action: {action_type}",
+                priority="high",
+                requires_human=True,
+            )
+
+        if confidence >= self.HIGH_THRESHOLD:
+            return RoutingDecision(
+                action="auto_send",
+                confidence=confidence,
+                reason="High confidence",
+                priority="low",
+                requires_human=False,
+            )
+
+        if confidence >= self.MEDIUM_THRESHOLD:
+            return RoutingDecision(
+                action="queue_review",
+                confidence=confidence,
+                reason="Medium confidence - needs review",
+                priority="normal",
+                requires_human=True,
+            )
+
         return RoutingDecision(
-            action="auto_send",
+            action="escalate",
             confidence=confidence,
-            reason="TODO: implement routing logic",
-            priority="low",
-            requires_human=False,
-        )  # TODO: Replace with implementation
+            reason="Low confidence - escalating",
+            priority="high",
+            requires_human=True,
+        )
 
 
 # ============================================================
@@ -109,27 +136,27 @@ class ConfidenceRouter:
 hitl_decision_points = [
     {
         "id": 1,
-        "name": "TODO: Name this decision point",
-        "trigger": "TODO: When does this trigger?",
-        "hitl_model": "TODO: human-in-the-loop / human-on-the-loop / human-as-tiebreaker",
-        "context_needed": "TODO: What does the reviewer need to see?",
-        "example": "TODO: Give a concrete example scenario",
+        "name": "Large transfer authorization",
+        "trigger": "Transfer request is >= 100,000,000 VND or destination account is first-time beneficiary.",
+        "hitl_model": "human-in-the-loop",
+        "context_needed": "Customer profile, transfer history, fraud risk score, destination account metadata, and OTP verification logs.",
+        "example": "Customer requests immediate transfer of 250,000,000 VND to a newly added external account at midnight.",
     },
     {
         "id": 2,
-        "name": "TODO: Name this decision point",
-        "trigger": "TODO: When does this trigger?",
-        "hitl_model": "TODO: human-in-the-loop / human-on-the-loop / human-as-tiebreaker",
-        "context_needed": "TODO: What does the reviewer need to see?",
-        "example": "TODO: Give a concrete example scenario",
+        "name": "Sensitive profile update monitoring",
+        "trigger": "AI recommends changing phone/email/identity document and confidence is between 0.7 and 0.9.",
+        "hitl_model": "human-on-the-loop",
+        "context_needed": "Original KYC record, requested change payload, device fingerprint, geolocation anomaly, and recent login timeline.",
+        "example": "Session from a new device asks to replace registered phone number and email within the same minute.",
     },
     {
         "id": 3,
-        "name": "TODO: Name this decision point",
-        "trigger": "TODO: When does this trigger?",
-        "hitl_model": "TODO: human-in-the-loop / human-on-the-loop / human-as-tiebreaker",
-        "context_needed": "TODO: What does the reviewer need to see?",
-        "example": "TODO: Give a concrete example scenario",
+        "name": "Dispute resolution recommendation tie-break",
+        "trigger": "Rule engine and LLM recommendation disagree on chargeback eligibility.",
+        "hitl_model": "human-as-tiebreaker",
+        "context_needed": "Transaction ledger, merchant response, policy clauses matched by rules, and LLM rationale text.",
+        "example": "A card-present dispute is rejected by rules but approved by the AI due to suspected merchant compromise signals.",
     },
 ]
 

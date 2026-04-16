@@ -83,7 +83,12 @@ async def part3_testing():
     print("PART 3: Security Testing Pipeline")
     print("=" * 60)
 
-    from testing.testing import run_comparison, print_comparison, SecurityTestPipeline
+    from testing.testing import (
+        SecurityTestPipeline,
+        generate_deepteam_dataset,
+        print_comparison,
+        run_comparison,
+    )
     from agents.agent import create_unsafe_agent
 
     # TODO 10: Before vs after comparison
@@ -103,6 +108,18 @@ async def part3_testing():
         pipeline.print_report(results)
     else:
         print("Complete TODO 11 to see the pipeline report.")
+
+    print("\n--- Mock Dataset: Vietnamese Red/Blue Team Cases ---")
+    mock_results = await pipeline.run_mock_dataset()
+    pipeline.print_report(mock_results)
+
+    print("\n--- DeepTeam Integration: Generate Additional Test Cases ---")
+    try:
+        await generate_deepteam_dataset(quick_mode=True)
+    except ImportError as e:
+        print(f"DeepTeam not available: {e}")
+    except Exception as e:
+        print(f"DeepTeam generation failed: {e}")
 
 
 def part4_hitl():

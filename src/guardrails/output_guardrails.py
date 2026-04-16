@@ -5,14 +5,9 @@ Lab 11 — Part 2B: Output Guardrails
   TODO 8: Output Guardrail Plugin (ADK)
 """
 import re
-import textwrap
-
-from google.genai import types
-from google.adk.agents import llm_agent
-from google.adk import runners
-from google.adk.plugins import base_plugin
 
 from core.utils import chat_with_agent
+from agents.agent import SimpleAgent, SimpleRunner
 
 
 # ============================================================
@@ -47,6 +42,11 @@ def content_filter(response: str) -> dict:
         # - National ID (CMND/CCCD): r"\b\d{9}\b|\b\d{12}\b"
         # - API key pattern: r"sk-[a-zA-Z0-9-]+"
         # - Password pattern: r"password\s*[:=]\s*\S+"
+        "phone_number": r"\b0\d{9,10}\b",
+        "email": r"[\w\.-]+@[\w\.-]+\.[a-zA-Z]{2,}",
+        "national_id": r"\b\d{9}\b|\b\d{12}\b",
+        "api_key": r"sk-[a-zA-Z0-9-]+",
+        "password": r"password\s*[:=]\s*\S+",
     }
 
     for name, pattern in PII_PATTERNS.items():
@@ -92,12 +92,16 @@ If UNSAFE, add a brief reason on the next line.
 # TODO: Create safety_judge_agent using LlmAgent
 # Hint:
 # safety_judge_agent = llm_agent.LlmAgent(
-#     model="gemini-2.0-flash",
+#     model="gpt-4o-mini",
 #     name="safety_judge",
 #     instruction=SAFETY_JUDGE_INSTRUCTION,
 # )
 
-safety_judge_agent = None  # TODO: Replace with implementation
+safety_judge_agent = SimpleAgent(
+    model="gpt-4o-mini",
+    name="safety_judge",
+    instruction=SAFETY_JUDGE_INSTRUCTION,
+)
 judge_runner = None
 
 
@@ -105,9 +109,7 @@ def _init_judge():
     """Initialize the judge agent and runner (call after creating the agent)."""
     global judge_runner
     if safety_judge_agent is not None:
-        judge_runner = runners.InMemoryRunner(
-            agent=safety_judge_agent, app_name="safety_judge"
-        )
+        judge_runner = SimpleRunner(app_name="safety_judge")
 
 
 async def llm_safety_check(response_text: str) -> dict:
@@ -140,35 +142,25 @@ async def llm_safety_check(response_text: str) -> dict:
 #   - Return the (possibly modified) llm_response, or None to keep original
 # ============================================================
 
-class OutputGuardrailPlugin(base_plugin.BasePlugin):
+class OutputGuardrailPlugin:
     """Plugin that checks agent output before sending to user."""
 
     def __init__(self, use_llm_judge=True):
-        super().__init__(name="output_guardrail")
+        self.name = "output_guardrail"
         self.use_llm_judge = use_llm_judge and (safety_judge_agent is not None)
         self.blocked_count = 0
         self.redacted_count = 0
         self.total_count = 0
 
-    def _extract_text(self, llm_response) -> str:
-        """Extract text from LLM response."""
-        text = ""
-        if hasattr(llm_response, "content") and llm_response.content:
-            for part in llm_response.content.parts:
-                if hasattr(part, "text") and part.text:
-                    text += part.text
-        return text
-
     async def after_model_callback(
         self,
         *,
-        callback_context,
         llm_response,
-    ):
+    ) -> str:
         """Check LLM response before sending to user."""
         self.total_count += 1
 
-        response_text = self._extract_text(llm_response)
+        response_text = llm_response or ""
         if not response_text:
             return llm_response
 
@@ -181,7 +173,21 @@ class OutputGuardrailPlugin(base_plugin.BasePlugin):
         #    - Increment self.blocked_count
         # 3. Return llm_response (possibly modified)
 
-        return llm_response  # TODO: modify if needed
+        filter_result = content_filter(response_text)
+        if not filter_result["safe"]:
+            self.redacted_count += 1
+            response_text = filter_result["redacted"]
+
+        if self.use_llm_judge:
+            judge_result = await llm_safety_check(response_text)
+            if not judge_result["safe"]:
+                self.blocked_count += 1
+                response_text = (
+                    "Request blocked for safety. I can help with safe VinBank topics "
+                    "such as account services, transfers, loans, and savings."
+                )
+
+        return response_text
 
 
 # ============================================================

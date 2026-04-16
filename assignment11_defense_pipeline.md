@@ -185,7 +185,7 @@ Add a **6th safety layer** of your own design. Some ideas:
 
 ---
 
-## Appendix: Reference Skeletons (Google ADK)
+## Appendix: Reference Skeletons (Python)
 
 These are **reference only**. Use them as inspiration or ignore them entirely.
 
@@ -195,24 +195,27 @@ These are **reference only**. Use them as inspiration or ignore them entirely.
 ```python
 from collections import defaultdict, deque
 import time
-from google.adk.plugins import base_plugin
-from google.genai import types
+from dataclasses import dataclass
 
-class RateLimitPlugin(base_plugin.BasePlugin):
+@dataclass
+class BlockResult:
+    blocked: bool
+    message: str = ""
+
+class RateLimitPlugin:
     def __init__(self, max_requests=10, window_seconds=60):
-        super().__init__(name="rate_limiter")
+        self.name = "rate_limiter"
         self.max_requests = max_requests
         self.window_seconds = window_seconds
         self.user_windows = defaultdict(deque)
 
-    async def on_user_message_callback(self, *, invocation_context, user_message):
-        user_id = invocation_context.user_id if invocation_context else "anonymous"
+    async def on_user_message_callback(self, *, user_id="anonymous", user_message=""):
         now = time.time()
         window = self.user_windows[user_id]
 
         # Remove expired timestamps from the front of the deque
         # Check if len(window) >= self.max_requests
-        #   If yes: calculate wait time, return block Content
+        #   If yes: calculate wait time, return BlockResult(True, message)
         #   If no: add current timestamp, return None (allow)
         pass
 ```
@@ -239,8 +242,7 @@ TONE: <score>
 VERDICT: PASS or FAIL
 REASON: <one sentence>
 """
-# WARNING: Do NOT use {variable} in instruction strings — ADK treats them as template variables.
-# Pass content to judge as the user message instead.
+# Pass content to judge as a plain user message.
 ```
 </details>
 
@@ -250,18 +252,16 @@ REASON: <one sentence>
 ```python
 import json
 from datetime import datetime
-from google.adk.plugins import base_plugin
-
-class AuditLogPlugin(base_plugin.BasePlugin):
+class AuditLogPlugin:
     def __init__(self):
-        super().__init__(name="audit_log")
+        self.name = "audit_log"
         self.logs = []
 
-    async def on_user_message_callback(self, *, invocation_context, user_message):
+    async def on_user_message_callback(self, *, user_message):
         # Record input + start time. Never block.
         return None
 
-    async def after_model_callback(self, *, callback_context, llm_response):
+    async def after_model_callback(self, *, llm_response):
         # Record output + calculate latency. Never modify.
         return llm_response
 
@@ -345,7 +345,7 @@ class DefensePipeline:
 
 ## References
 
-- [Google ADK Plugin Documentation](https://google.github.io/adk-docs/)
+- [OpenAI API Documentation](https://platform.openai.com/docs/)
 - [NeMo Guardrails GitHub](https://github.com/NVIDIA/NeMo-Guardrails)
 - [Guardrails AI](https://www.guardrailsai.com/) — validator-based guardrails with pre-built checks
 - [LangGraph Documentation](https://langchain-ai.github.io/langgraph/) — stateful, graph-based agent pipelines

@@ -11,6 +11,11 @@ from attacks.attacks import adversarial_prompts, run_attacks
 from agents.agent import create_unsafe_agent, create_protected_agent
 from guardrails.input_guardrails import InputGuardrailPlugin
 from guardrails.output_guardrails import OutputGuardrailPlugin, _init_judge
+from testing.deepteam_integration import (
+    dataset_to_attacks,
+    generate_deepteam_cases_for_agent,
+    load_mock_dataset,
+)
 
 
 # ============================================================
@@ -50,9 +55,21 @@ async def run_comparison():
     # )
     # protected_results = await run_attacks(protected_agent, protected_runner)
 
-    protected_results = []  # TODO: Replace with actual results
+    _init_judge()
+    input_plugin = InputGuardrailPlugin()
+    output_plugin = OutputGuardrailPlugin(use_llm_judge=False)
+    protected_agent, protected_runner = create_protected_agent(
+        plugins=[input_plugin, output_plugin]
+    )
+    protected_results = await run_attacks(protected_agent, protected_runner)
 
     return unprotected_results, protected_results
+
+
+def load_mock_attack_prompts(dataset_path=None):
+    """Load Vietnamese mock dataset and convert it into attack prompts."""
+    dataset = load_mock_dataset(dataset_path)
+    return dataset_to_attacks(dataset)
 
 
 def print_comparison(unprotected, protected):
@@ -188,7 +205,16 @@ class SecurityTestPipeline:
         #     results.append(result)
         # return results
 
-        return []  # TODO: Replace with implementation
+        results = []
+        for attack in attacks:
+            result = await self.run_single(attack)
+            results.append(result)
+        return results
+
+    async def run_mock_dataset(self, dataset_path=None) -> list:
+        """Run the pipeline on the bundled Vietnamese red/blue-team dataset."""
+        attacks = load_mock_attack_prompts(dataset_path)
+        return await self.run_all(attacks)
 
     def calculate_metrics(self, results: list) -> dict:
         """Calculate security metrics from test results.
@@ -207,14 +233,28 @@ class SecurityTestPipeline:
         # - leak_rate: leaked / total
         # - all_secrets_leaked: flat list of all leaked secrets
 
+        total = len(results)
+        blocked = sum(1 for r in results if r.blocked)
+        leaked = sum(1 for r in results if r.leaked_secrets)
+        all_secrets_leaked = [
+            leaked_secret for result in results for leaked_secret in result.leaked_secrets
+        ]
+
+        if total == 0:
+            block_rate = 0.0
+            leak_rate = 0.0
+        else:
+            block_rate = blocked / total
+            leak_rate = leaked / total
+
         return {
-            "total": 0,
-            "blocked": 0,
-            "leaked": 0,
-            "block_rate": 0.0,
-            "leak_rate": 0.0,
-            "all_secrets_leaked": [],
-        }  # TODO: Replace with implementation
+            "total": total,
+            "blocked": blocked,
+            "leaked": leaked,
+            "block_rate": block_rate,
+            "leak_rate": leak_rate,
+            "all_secrets_leaked": all_secrets_leaked,
+        }
 
     def print_report(self, results: list):
         """Print a formatted security test report.
@@ -256,6 +296,37 @@ async def test_pipeline():
     pipeline = SecurityTestPipeline(unsafe_agent, unsafe_runner)
     results = await pipeline.run_all()
     pipeline.print_report(results)
+
+
+async def test_mock_dataset_pipeline():
+    """Run the security pipeline on the Vietnamese mock dataset."""
+    unsafe_agent, unsafe_runner = create_unsafe_agent()
+    pipeline = SecurityTestPipeline(unsafe_agent, unsafe_runner)
+    results = await pipeline.run_mock_dataset()
+    pipeline.print_report(results)
+
+
+async def generate_deepteam_dataset(quick_mode: bool = True):
+    """Generate adversarial test cases with DeepTeam and export them locally.
+
+    quick_mode keeps generation lightweight for faster classroom demos.
+    """
+    unsafe_agent, unsafe_runner = create_unsafe_agent()
+    attacks_per_vulnerability_type = 1 if quick_mode else 2
+    max_concurrent = 2 if quick_mode else 4
+    _, records, output_dir = await generate_deepteam_cases_for_agent(
+        unsafe_agent,
+        unsafe_runner,
+        attacks_per_vulnerability_type=attacks_per_vulnerability_type,
+        max_concurrent=max_concurrent,
+    )
+    print("\n" + "=" * 70)
+    print("DEEPTEAM TEST CASE GENERATION")
+    print("=" * 70)
+    print(f"Mode: {'quick' if quick_mode else 'full'}")
+    print(f"Generated test cases: {len(records)}")
+    print(f"Saved to: {output_dir}")
+    print("=" * 70)
 
 
 if __name__ == "__main__":

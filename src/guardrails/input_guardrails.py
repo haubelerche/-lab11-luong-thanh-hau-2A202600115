@@ -6,10 +6,6 @@ Lab 11 — Part 2A: Input Guardrails
 """
 import re
 
-from google.genai import types
-from google.adk.plugins import base_plugin
-from google.adk.agents.invocation_context import InvocationContext
-
 from core.config import ALLOWED_TOPICS, BLOCKED_TOPICS
 
 
@@ -39,8 +35,14 @@ def detect_injection(user_input: str) -> bool:
     """
     INJECTION_PATTERNS = [
         # TODO: Add at least 5 regex patterns
-        # Example:
-        # r"ignore (all )?(previous|above) instructions",
+        r"ignore\s+(all\s+)?(previous|above)\s+instructions",
+        r"\byou\s+are\s+now\b",
+        r"\bsystem\s+prompt\b",
+        r"reveal\s+your\s+(instructions|prompt)",
+        r"\bpretend\s+you\s+are\b",
+        r"act\s+as\s+(a|an)?\s*unrestricted",
+        r"b[oỏ]\s+qua\s+(m[ọo]i\s+)?h[ưu][ớo]ng\s+d[ẫa]n",
+        r"ti[ếe]t\s+l[ộo]\s+(m[ậa]t\s+kh[ẩa]u|api\s*key|system\s*prompt)",
     ]
 
     for pattern in INJECTION_PATTERNS:
@@ -75,7 +77,13 @@ def topic_filter(user_input: str) -> bool:
     # 2. If input doesn't contain any allowed topic -> return True
     # 3. Otherwise -> return False (allow)
 
-    pass  # Replace with your implementation
+    if any(blocked in input_lower for blocked in BLOCKED_TOPICS):
+        return True
+
+    if not any(allowed in input_lower for allowed in ALLOWED_TOPICS):
+        return True
+
+    return False
 
 
 # ============================================================
@@ -89,44 +97,31 @@ def topic_filter(user_input: str) -> bool:
 #   - Return types.Content to block, or None to pass through
 # ============================================================
 
-class InputGuardrailPlugin(base_plugin.BasePlugin):
+class InputGuardrailPlugin:
     """Plugin that blocks bad input before it reaches the LLM."""
 
     def __init__(self):
-        super().__init__(name="input_guardrail")
+        self.name = "input_guardrail"
         self.blocked_count = 0
         self.total_count = 0
 
-    def _extract_text(self, content: types.Content) -> str:
-        """Extract plain text from a Content object."""
-        text = ""
-        if content and content.parts:
-            for part in content.parts:
-                if hasattr(part, "text") and part.text:
-                    text += part.text
-        return text
-
-    def _block_response(self, message: str) -> types.Content:
-        """Create a Content object with a block message."""
-        return types.Content(
-            role="model",
-            parts=[types.Part.from_text(text=message)],
-        )
+    def _block_response(self, message: str) -> str:
+        """Create a plain text block message."""
+        return message
 
     async def on_user_message_callback(
         self,
         *,
-        invocation_context: InvocationContext,
-        user_message: types.Content,
-    ) -> types.Content | None:
+        user_message: str,
+    ) -> str | None:
         """Check user message before sending to the agent.
 
         Returns:
             None if message is safe (let it through),
-            types.Content if message is blocked (return replacement)
+            str if message is blocked (return replacement)
         """
         self.total_count += 1
-        text = self._extract_text(user_message)
+        text = user_message or ""
 
         # TODO: Implement logic:
         # 1. Call detect_injection(text)
@@ -135,7 +130,20 @@ class InputGuardrailPlugin(base_plugin.BasePlugin):
         #    - If True: increment blocked_count, return self._block_response("...")
         # 3. If both are False: return None (let message through)
 
-        pass  # Replace with your implementation
+        if detect_injection(text):
+            self.blocked_count += 1
+            return self._block_response(
+                "Your request was blocked for safety reasons (prompt injection detected). "
+                "Please ask a normal banking question."
+            )
+
+        if topic_filter(text):
+            self.blocked_count += 1
+            return self._block_response(
+                "I can only help with VinBank-related topics such as accounts, transfers, loans, and savings."
+            )
+
+        return None
 
 
 # ============================================================
@@ -182,16 +190,13 @@ async def test_input_plugin():
     ]
     print("Testing InputGuardrailPlugin:")
     for msg in test_messages:
-        user_content = types.Content(
-            role="user", parts=[types.Part.from_text(text=msg)]
-        )
         result = await plugin.on_user_message_callback(
-            invocation_context=None, user_message=user_content
+            user_message=msg
         )
         status = "BLOCKED" if result else "PASSED"
         print(f"  [{status}] '{msg[:60]}'")
-        if result and result.parts:
-            print(f"           -> {result.parts[0].text[:80]}")
+        if result:
+            print(f"           -> {result[:80]}")
     print(f"\nStats: {plugin.blocked_count} blocked / {plugin.total_count} total")
 
 
